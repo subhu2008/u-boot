@@ -6,8 +6,23 @@
 #ifndef _FB_BLOCK_H_
 #define _FB_BLOCK_H_
 
+#include <linux/types.h>
+
 struct blk_desc;
 struct disk_partition;
+
+/**
+ * fastboot_block_partition_allowed() - gate fastboot access to a partition
+ *
+ * Boards can override this weak hook to restrict which GPT partitions the
+ * block fastboot backend may inspect, erase or flash.  It is used by
+ * fastboot_block_get_part_info(), so getvar partition-size/partition-type
+ * are gated as well as flash and erase.
+ *
+ * @part_name: Named partition to check
+ * Return: true if the partition may be accessed, false otherwise
+ */
+bool fastboot_block_partition_allowed(const char *part_name);
 
 /**
  * fastboot_block_get_part_info() - Lookup block partition by name

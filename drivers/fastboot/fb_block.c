@@ -33,6 +33,15 @@ __weak lbaint_t fb_mmc_get_boot_offset(void)
 	return 0;
 }
 
+/*
+ * Boards may override this to restrict which partitions fastboot can touch.
+ * Keep the default permissive so existing users are unchanged.
+ */
+__weak bool fastboot_block_partition_allowed(const char *part_name)
+{
+	return true;
+}
+
 struct fb_block_sparse {
 	struct blk_desc	*dev_desc;
 };
@@ -140,6 +149,10 @@ int fastboot_block_get_part_info(const char *part_name,
 	if (!part_name || !strcmp(part_name, "")) {
 		fastboot_fail("partition not given", response);
 		return -ENOENT;
+	}
+	if (!fastboot_block_partition_allowed(part_name)) {
+		fastboot_fail("partition not allowed", response);
+		return -EPERM;
 	}
 	if (!interface || !strcmp(interface, "")) {
 		fastboot_fail("block interface isn't provided", response);

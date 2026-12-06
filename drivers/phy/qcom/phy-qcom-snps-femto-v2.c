@@ -12,6 +12,7 @@
 #include <errno.h>
 #include <generic-phy.h>
 #include <malloc.h>
+#include <power/regulator.h>
 #include <reset.h>
 
 #include <asm/io.h>
@@ -61,7 +62,50 @@
 struct qcom_snps_hsphy {
 	void __iomem *base;
 	struct reset_ctl_bulk resets;
+	struct udevice *vdda_pll;
+	struct udevice *vdda18;
+	struct udevice *vdda33;
 };
+
+static int qcom_snps_hsphy_get_supply(struct udevice *dev, const char *name,
+				      struct udevice **supply)
+{
+	int ret;
+
+	ret = device_get_supply_regulator(dev, name, supply);
+	if (ret == -ENOENT || ret == -ENOSYS || ret == -ENODATA) {
+		*supply = NULL;
+		return 0;
+	}
+
+	return ret;
+}
+
+static void qcom_snps_hsphy_set_supplies(struct udevice *dev, bool enable)
+{
+	struct qcom_snps_hsphy *priv = dev_get_priv(dev);
+	struct udevice *supplies[] = {
+		priv->vdda33,
+		priv->vdda18,
+		priv->vdda_pll,
+	};
+	const char *names[] = {
+		"vdda33",
+		"vdda18",
+		"vdda-pll",
+	};
+	int i, ret;
+
+	for (i = 0; i < ARRAY_SIZE(supplies); i++) {
+		if (!supplies[i])
+			continue;
+
+		ret = regulator_set_enable_if_allowed(supplies[i], enable);
+		if (ret)
+			dev_warn(dev, "failed to %s %s supply: %d\n",
+				 enable ? "enable" : "disable", names[i], ret);
+	}
+}
 
 /*
  * We should just be able to use clrsetbits_le32() here, but this results
@@ -140,6 +184,15 @@ static int qcom_snps_hsphy_power_on(struct phy *phy)
 	struct qcom_snps_hsphy *priv = dev_get_priv(phy->dev);
 	int ret;
 
+	qcom_snps_hsphy_set_supplies(phy->dev, true);
+
+	/*
+	 * vdda-pll is shared with the UFS PHY on SM7450.  Even when the
+	 * regulator core reports the enable as complete, the rail needs a
+	 * little time to ramp before the PHY registers and PLL are usable.
+	 */
+	mdelay(1);
+
 	ret = reset_deassert_bulk(&priv->resets);
 	if (ret)
 		return ret;
@@ -156,6 +209,13 @@ static int qcom_snps_hsphy_power_off(struct phy *phy)
 	struct qcom_snps_hsphy *priv = dev_get_priv(phy->dev);
 
 	reset_assert_bulk(&priv->resets);
+
+	/*
+	 * Do not disable the PHY supplies.  vdda-pll (vreg_l10c_0p88) is
+	 * shared with the UFS PHY, and the extra RPMh disable/enable cycle
+	 * makes a following host probe race the rail ramp.  U-Boot keeps the
+	 * rails on for its lifetime; the PHY is held in reset between users.
+	 */
 
 	return 0;
 }
@@ -174,6 +234,19 @@ static int qcom_snps_hsphy_phy_probe(struct udevice *dev)
 		printf("failed to get resets, ret = %d\n", ret);
 		return ret;
 	}
+
+	ret = qcom_snps_hsphy_get_supply(dev, "vdda-pll-supply",
+					 &priv->vdda_pll);
+	if (ret)
+		return ret;
+
+	ret = qcom_snps_hsphy_get_supply(dev, "vdda18-supply", &priv->vdda18);
+	if (ret)
+		return ret;
+
+	ret = qcom_snps_hsphy_get_supply(dev, "vdda33-supply", &priv->vdda33);
+	if (ret)
+		return ret;
 
 	reset_assert_bulk(&priv->resets);
 

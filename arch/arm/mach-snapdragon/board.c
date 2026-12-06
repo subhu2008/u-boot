@@ -814,7 +814,7 @@ static void qcom_psci_fixup(void *fdt)
 #define M55XQ_FDT_RESERVE	0x00200000UL
 #define M55XQ_MAINLINE_BOOTARGS \
 	"earlycon console=ttyMSM0,115200n8 console=tty0 loglevel=7 " \
-	"log_buf_len=4M panic=10 consoleblank=0"
+	"log_buf_len=4M panic=10 consoleblank=0 m55xq.boot=v8r41"
 
 static ulong m55xq_load_base __section(".data");
 

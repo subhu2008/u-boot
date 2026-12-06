@@ -6,7 +6,8 @@ This branch is upstream U-Boot `main` plus the Samsung Galaxy M55 5G
 (SM7450, "Diwali") bring-up.  ABL chainloads U-Boot from the phone's
 `recovery` partition, and U-Boot provides a button-only menu that can boot
 Android, boot the mainline Linux FIT appended to the U-Boot payload, show
-the previous Linux boot's pstore/ramoops records, scan a USB stick for UEFI
+the previous Linux boot's pstore/ramoops records, save that record to the
+cache partition with an embedded reader, scan a USB stick for UEFI
 applications, or serve a recovery-only fastboot gadget.
 
 ## Safety rules
@@ -78,17 +79,21 @@ discard ABL's memory-map fixups.
 | `MAINLINE` | Linux output directory containing `Image` and `sm7450-samsung-m55xq.dtb` |
 | `INITRAMFS` | gzip-compressed cpio initramfs |
 | `LINUX_DTB_MDSS_OFF` | Optional mdss-disabled DTB for the isolation configuration |
+| `SAVER_KERNEL`, `SAVER_INITRAMFS`, `SAVER_DTB` | Optional pstore-reader payload for `conf-pstore-save`; all three are required together |
 | `MKIMAGE`, `DUMPIMAGE` | Tools from the U-Boot build |
 | `AVBTOOL`, `AVB_KEY` | `avbtool.py` and the AVB signing key; never commit the key |
 | `VERSION`, `OUT`, `BUILD` | Package name and output/build directories |
 
 ```sh
-VERSION=v8r40 \
+VERSION=v8r42 \
 ORIG=/path/to/recovery.img \
 BUILD=build \
 MAINLINE=/path/to/linux/out \
 INITRAMFS=/path/to/initramfs.cpio.gz \
 LINUX_DTB_MDSS_OFF=/path/to/sm7450-samsung-m55xq-mdss-off.dtb \
+SAVER_KERNEL=/path/to/Image.v8r32 \
+SAVER_INITRAMFS=/path/to/pstore-reader-initrd.img \
+SAVER_DTB=/path/to/m55xq-noramoops.dtb \
 ./package.sh
 ```
 
@@ -98,7 +103,8 @@ The script:
    ABL's base-DTB slot.
 2. Builds a FIT with the kernel at `0xaa000000`, the ramdisk at
    `0xac000000` and the DTB at `0xad000000`.  The default configuration is
-   the normal DTB; `conf-mdss-off` uses `LINUX_DTB_MDSS_OFF`.
+   the normal DTB; `conf-mdss-off` uses `LINUX_DTB_MDSS_OFF`, and
+   `conf-pstore-save` uses the optional saver items above.
 3. Appends the FIT at offset `+0x00800000` after `u-boot-nodtb.bin`.
 4. Repacks the stock recovery boot image with that payload, an empty
    ramdisk, the board DTB and an empty command line.
@@ -155,6 +161,7 @@ The menu is the only countdown; there is no separate U-Boot bootdelay.
 | 12 | Boot linux (initcall debug) |
 | 13 | Boot linux (mdss off) |
 | 14 | Boot linux (mdss off, initcall debug) |
+| 15 | Save pstore to cache |
 
 Entry 2 is exactly `Boot linux` and entry 6 is `Power off`; existing entry
 numbers never change.
@@ -167,14 +174,17 @@ numbers never change.
 3. If it stops, warm-reset with Power + Vol Down immediately.  Do not cold
    power-off first: ramoops lives in DRAM and a cold boot destroys the
    record.
-4. Boot the raw pstore capture ISO from the UEFI menu and let the reader
-   save the record under `/cache/pstore-v5-*`.  The reader writes only the
-   GPT `cache` partition (`sda31`), never Debian root, `super`,
-   `linux_root` or `userdata`.
-5. Do not use entry 11 for an important capture.  It is a read-only
-   display, but it consumes/erases dmesg records.
-6. `/cache` is read-only for normal inspection; inspect captured records
-   without writing to it.
+4. Optionally select entry 11 to read the record on the panel.  This is a
+   non-destructive DRAM display and does not consume the record.
+5. Select entry 15 and wait for `cache path: /cache/pstore-v5-*` and
+   `cache: synced and unmounted`.  The saver kernel is booted from the FIT
+   in DRAM; U-Boot itself never initialises UFS or writes cache.  The
+   reader writes only the GPT `cache` partition (`sda31`), never Debian
+   root, `super`, `linux_root` or `userdata`.
+6. Reset with Power + Vol Down, select entry 1 to boot Android, and copy
+   the capture out as root: `su -c 'cp -r /cache/pstore-v5-* /sdcard/'`.
+7. Do not boot entry 2 or another Linux entry between the crash and entry
+   15; a new kernel overwrites the ramoops region.
 
 Fastboot fallback without reflashing: entry 8 exposes only the recovery
 partition through the board allowlist; `fastboot oem run` can still set a

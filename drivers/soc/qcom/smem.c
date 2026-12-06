@@ -10,6 +10,7 @@
 #include <dm/device.h>
 #include <dm/device_compat.h>
 #include <dm/ofnode.h>
+#include <dt-bindings/arm/qcom,ids.h>
 #include <linux/bug.h>
 #include <linux/io.h>
 #include <linux/ioport.h>
@@ -994,17 +995,47 @@ static int qcom_smem_map_global(struct qcom_smem *smem, u32 size)
 	return 0;
 }
 
+static const char *qcom_socinfo_name(u32 id)
+{
+	switch (id) {
+	case QCOM_ID_SM7450:
+		return "SM7450";
+	case QCOM_ID_SM7450P:
+		return "SM7450P";
+	default:
+		return NULL;
+	}
+}
+
 int qcom_socinfo_init(void)
 {
 	struct socinfo *info;
 	size_t item_size;
+	const char *name;
 	char buf[32] = { 0 };
+	u32 id;
 
 	info = qcom_smem_get(QCOM_SMEM_HOST_ANY, SMEM_HW_SW_BUILD_ID,
 			     &item_size);
 	if (IS_ERR(info)) {
 		log_err("Couldn't find socinfo: %ld\n", PTR_ERR(info));
 		return PTR_ERR(info);
+	}
+
+	if (offsetof(struct socinfo, id) + sizeof(info->id) <= item_size) {
+		id = le32_to_cpu(info->id);
+		name = qcom_socinfo_name(id);
+
+		if (name)
+			log_info("SoC: %s (ID %u)\n", name, id);
+		else
+			log_info("SoC: unknown (ID %u)\n", id);
+
+		snprintf(buf, sizeof(buf), "%u", id);
+		env_set("soc_id", buf);
+
+		if (name)
+			env_set("soc_name", name);
 	}
 
 	if (offsetof(struct socinfo, serial_num) + sizeof(info->serial_num) <= item_size) {

@@ -405,7 +405,15 @@ static int fastboot_tx_write(const char *buffer, unsigned int buffer_size)
 	memcpy(in_req->buf, buffer, buffer_size);
 	in_req->length = buffer_size;
 
-	usb_ep_dequeue(fastboot_func->in_ep, in_req);
+	/*
+	 * The host may submit the next command before the UDC reports the
+	 * completion of the previous response.  Cancel that response so the
+	 * request can be reused and no stale ACK is left in the FIFO.
+	 * A request that already completed has been removed from the UDC
+	 * queue; dequeuing it again is invalid and DWC3 logs it as an error.
+	 */
+	if (in_req->status == -EINPROGRESS)
+		usb_ep_dequeue(fastboot_func->in_ep, in_req);
 
 	ret = usb_ep_queue(fastboot_func->in_ep, in_req, 0);
 	if (ret)

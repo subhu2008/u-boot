@@ -1680,6 +1680,10 @@ static int ufs_scsi_exec(struct udevice *scsi_dev, struct scsi_cmd *pccb)
 	int ocs, result = 0;
 	u8 scsi_status;
 
+	/* The host must have completed probe and allocated its descriptors. */
+	if (!hba || !hba->utrdl)
+		return -ENODEV;
+
 	pccb->status = 0;
 	pccb->sensedatalen = 0;
 
@@ -2226,6 +2230,8 @@ int ufshcd_probe(struct udevice *ufs_dev, struct ufs_hba_ops *hba_ops)
 	}
 	hba->mmio_base = mmio_base;
 
+	printf("M55XQ-UFS: controller probe start\n");
+
 	/* Set descriptor lengths to specification defaults */
 	ufshcd_def_desc_sizes(hba);
 
@@ -2235,6 +2241,8 @@ int ufshcd_probe(struct udevice *ufs_dev, struct ufs_hba_ops *hba_ops)
 		return err;
 	}
 
+	printf("M55XQ-UFS: host init done, reading capabilities\n");
+
 	/* Read capabilities registers */
 	hba->capabilities = ufshcd_readl(hba, REG_CONTROLLER_CAPABILITIES);
 	if (hba->quirks & UFSHCD_QUIRK_BROKEN_64BIT_ADDRESS)
@@ -2242,6 +2250,7 @@ int ufshcd_probe(struct udevice *ufs_dev, struct ufs_hba_ops *hba_ops)
 
 	/* Get UFS version supported by the controller */
 	hba->version = ufshcd_get_ufs_version(hba);
+	printf("M55XQ-UFS: HCI version %#x\n", hba->version);
 	if (hba->version != UFSHCI_VERSION_10 &&
 	    hba->version != UFSHCI_VERSION_11 &&
 	    hba->version != UFSHCI_VERSION_20 &&
@@ -2261,6 +2270,8 @@ int ufshcd_probe(struct udevice *ufs_dev, struct ufs_hba_ops *hba_ops)
 		dev_err(hba->dev, "Memory allocation failed\n");
 		return err;
 	}
+
+	printf("M55XQ-UFS: host memory allocated\n");
 
 	/* Configure Local data structures */
 	ufshcd_host_memory_configure(hba);
@@ -2283,15 +2294,19 @@ int ufshcd_probe(struct udevice *ufs_dev, struct ufs_hba_ops *hba_ops)
 		return err;
 	}
 
+	printf("M55XQ-UFS: enabling host controller\n");
 	err = ufshcd_hba_enable(hba);
 	if (err) {
 		dev_err(hba->dev, "Host controller enable failed\n");
 		return err;
 	}
 
+	printf("M55XQ-UFS: starting UFS link\n");
 	err = ufs_start(hba);
 	if (err)
 		return err;
+
+	printf("M55XQ-UFS: probe complete\n");
 
 	return 0;
 }
@@ -2339,6 +2354,11 @@ int ufs_probe(void)
 		ret = uclass_get_device(UCLASS_UFS, i, &dev);
 		if (ret == -ENODEV)
 			break;
+		if (ret) {
+			printf("M55XQ-UFS: controller %d probe failed: %d\n",
+			       i, ret);
+			return ret;
+		}
 	}
 
 	return 0;

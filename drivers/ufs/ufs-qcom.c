@@ -102,6 +102,7 @@ static int ufs_qcom_reset(struct ufs_hba *hba)
 	struct ufs_qcom_priv *priv = dev_get_priv(hba->dev);
 	int ret;
 
+	printf("M55XQ-UFS: asserting HC reset\n");
 	ret = reset_assert(&priv->core_reset);
 	if (ret) {
 		dev_err(hba->dev, "%s: core_reset assert failed, err = %d\n",
@@ -215,12 +216,15 @@ static int ufs_qcom_power_up_sequence(struct ufs_hba *hba)
 	struct phy phy;
 	int ret;
 
+	printf("M55XQ-UFS: power-up sequence start\n");
+
 	/* Reset UFS Host Controller and PHY */
 	ret = ufs_qcom_reset(hba);
 	if (ret)
 		dev_warn(hba->dev, "%s: host reset returned %d\n",
 			 __func__, ret);
 
+	printf("M55XQ-UFS: getting QMP PHY\n");
 	/* get phy */
 	ret = generic_phy_get_by_name(hba->dev, "ufsphy", &phy);
 	if (ret) {
@@ -229,6 +233,7 @@ static int ufs_qcom_power_up_sequence(struct ufs_hba *hba)
 		return ret;
 	}
 
+	printf("M55XQ-UFS: phy init\n");
 	/* phy initialization */
 	ret = generic_phy_init(&phy);
 	if (ret) {
@@ -237,6 +242,7 @@ static int ufs_qcom_power_up_sequence(struct ufs_hba *hba)
 		return ret;
 	}
 
+	printf("M55XQ-UFS: phy power on\n");
 	/* power on phy */
 	ret = generic_phy_power_on(&phy);
 	if (ret) {
@@ -245,7 +251,10 @@ static int ufs_qcom_power_up_sequence(struct ufs_hba *hba)
 		goto out_disable_phy;
 	}
 
+	printf("M55XQ-UFS: selecting unipro mode\n");
 	ufs_qcom_select_unipro_mode(priv);
+
+	printf("M55XQ-UFS: power-up sequence done\n");
 
 	return 0;
 
@@ -499,6 +508,8 @@ static void ufs_qcom_dev_ref_clk_ctrl(struct ufs_hba *hba, bool enable)
 {
 	struct ufs_qcom_priv *priv = dev_get_priv(hba->dev);
 
+	printf("M55XQ-UFS: refclk ctrl %s\n", enable ? "on" : "off");
+
 	if (enable ^ priv->is_dev_ref_clk_enabled) {
 		u32 temp = readl_relaxed(hba->mmio_base + REG_UFS_CFG1);
 
@@ -556,6 +567,8 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 
 	priv->hba = hba;
 
+	printf("M55XQ-UFS: qcom init start\n");
+
 	/* Get maximum frequency for core_clk_unipro from device tree */
 	max_freq = ufs_qcom_get_core_clk_unipro_max_freq(hba);
 
@@ -571,6 +584,7 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 		dev_err(dev, "Failed to set core_clk_unipro rate to %u Hz: %ld\n",
 			max_freq, rate);
 	}
+	printf("M55XQ-UFS: unipro clock rate %ld\n", rate);
 
 	/* Get all clocks */
 	err = clk_get_bulk(dev, &priv->clks);
@@ -578,6 +592,8 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 		dev_err(dev, "clk_get_bulk failed: %d\n", err);
 		return err;
 	}
+
+	printf("M55XQ-UFS: clocks acquired\n");
 
 	/* Enable clocks */
 	err = ufs_qcom_enable_clks(priv);
@@ -587,18 +603,28 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 		return err;
 	}
 
+	printf("M55XQ-UFS: clocks enabled\n");
+
 	/* enable regulators */
-	err = regulator_set_enable(priv->vcc, true);
-	if (err && err != -ENOSYS)
-		dev_warn(hba->dev, "failed to enable regulator vcc-supply:%d\n", err);
+	if (priv->vcc) {
+		err = regulator_set_enable(priv->vcc, true);
+		if (err && err != -ENOSYS)
+			dev_warn(hba->dev, "failed to enable regulator vcc-supply:%d\n", err);
+	}
 
-	err = regulator_set_enable(priv->vccq, true);
-	if (err && err != -ENOSYS)
-		dev_warn(hba->dev, "failed to enable regulator vccq-supply:%d\n", err);
+	if (priv->vccq) {
+		err = regulator_set_enable(priv->vccq, true);
+		if (err && err != -ENOSYS)
+			dev_warn(hba->dev, "failed to enable regulator vccq-supply:%d\n", err);
+	}
 
-	err = regulator_set_enable(priv->vccq2, true);
-	if (err && err != -ENOSYS)
-		dev_warn(hba->dev, "failed to enable regulator vccq2-supply:%d\n", err);
+	if (priv->vccq2) {
+		err = regulator_set_enable(priv->vccq2, true);
+		if (err && err != -ENOSYS)
+			dev_warn(hba->dev, "failed to enable regulator vccq2-supply:%d\n", err);
+	}
+
+	printf("M55XQ-UFS: rails enabled\n");
 
 	/* setup clocks */
 	ufs_qcom_setup_clocks(hba, true, PRE_CHANGE);
@@ -609,14 +635,14 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 			       PA_NO_ADAPT);
 
 	ufs_qcom_setup_clocks(hba, true, POST_CHANGE);
+	printf("M55XQ-UFS: post-change clocks done\n");
 
+	printf("M55XQ-UFS: reading HC revision\n");
 	ufs_qcom_get_controller_revision(hba, &priv->hw_ver.major,
 					 &priv->hw_ver.minor,
 					 &priv->hw_ver.step);
-	dev_info(hba->dev, "Qcom UFS HC version: %d.%d.%d\n",
-		 priv->hw_ver.major,
-		 priv->hw_ver.minor,
-		 priv->hw_ver.step);
+	printf("M55XQ-UFS: HC version %d.%d.%d\n",
+	       priv->hw_ver.major, priv->hw_ver.minor, priv->hw_ver.step);
 
 	ufs_qcom_advertise_quirks(hba);
 
@@ -663,6 +689,8 @@ static int ufs_qcom_probe(struct udevice *dev)
 	struct icc_path *path;
 	int ret;
 
+	printf("M55XQ-UFS: probe start\n");
+
 	path = of_icc_get(dev, "ufs-ddr");
 	if (!IS_ERR(path))
 		icc_set_bw(path, 0, UFS_DDR_MAX_BANDWIDTH);
@@ -693,6 +721,8 @@ static int ufs_qcom_probe(struct udevice *dev)
 
 	/* vccq2 is optional on UFS2 and missing on UFS3 and later */
 	device_get_supply_regulator(dev, "vccq2-supply", &priv->vccq2);
+
+	printf("M55XQ-UFS: supplies acquired\n");
 
 	ret = ufshcd_probe(dev, &ufs_qcom_hba_ops);
 	if (ret) {

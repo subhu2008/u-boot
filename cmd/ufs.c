@@ -22,7 +22,9 @@ static int do_ufs(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
 				if (ret)
 					return CMD_RET_FAILURE;
 			} else {
-				ufs_probe();
+				ret = ufs_probe();
+				if (ret)
+					return CMD_RET_FAILURE;
 			}
 
 			return CMD_RET_SUCCESS;

@@ -16,6 +16,7 @@
 #include <dm/devres.h>
 #include <generic-phy.h>
 #include <malloc.h>
+#include <power/regulator.h>
 #include <reset.h>
 
 #include <asm/io.h>
@@ -50,6 +51,9 @@
 #define PCS_READY				BIT(0)
 
 #define PHY_INIT_COMPLETE_TIMEOUT		(200 * 10000)
+
+/* PHY rails: vdda-phy and vdda-pll. */
+#define QMP_UFS_NUM_VREGS			2
 
 struct qmp_ufs_init_tbl {
 	unsigned int offset;
@@ -974,6 +978,9 @@ struct qmp_ufs_priv {
 	struct reset_ctl *resets;
 	unsigned int reset_count;
 
+	struct udevice *vregs[QMP_UFS_NUM_VREGS];
+	unsigned int vreg_count;
+
 	const struct qmp_ufs_cfg *cfg;
 
 	struct udevice *dev;
@@ -1018,7 +1025,7 @@ static const char * const sm8450_ufs_phy_clk_l[] = {
 
 /* list of regulators */
 static const char * const qmp_ufs_vreg_l[] = {
-	"vdda-phy", "vdda-pll",
+	"vdda-phy-supply", "vdda-pll-supply",
 };
 
 /* list of resets */
@@ -1502,7 +1509,29 @@ static int qmp_ufs_power_off(struct phy *phy)
 
 static int qmp_ufs_vreg_init(struct udevice *dev, struct qmp_ufs_priv *qmp)
 {
-	/* TOFIX: Add regulator support, but they should be voted at boot time already */
+	const struct qmp_ufs_cfg *cfg = qmp->cfg;
+	unsigned int vreg;
+	int ret;
+
+	qmp->vreg_count = cfg->num_vregs;
+	if (qmp->vreg_count > QMP_UFS_NUM_VREGS)
+		qmp->vreg_count = QMP_UFS_NUM_VREGS;
+
+	for (vreg = 0; vreg < qmp->vreg_count; vreg++) {
+		ret = device_get_supply_regulator(dev, cfg->vreg_list[vreg],
+						  &qmp->vregs[vreg]);
+		if (ret) {
+			dev_warn(dev, "failed to get regulator %s: %d\n",
+				 cfg->vreg_list[vreg], ret);
+			qmp->vregs[vreg] = NULL;
+			continue;
+		}
+
+		ret = regulator_set_enable(qmp->vregs[vreg], true);
+		if (ret && ret != -ENOSYS)
+			dev_warn(dev, "failed to enable regulator %s: %d\n",
+				 cfg->vreg_list[vreg], ret);
+	}
 
 	return 0;
 }
@@ -1739,6 +1768,12 @@ static struct phy_ops qmp_ufs_ops = {
 
 static const struct udevice_id qmp_ufs_ids[] = {
 	{ .compatible = "qcom,milos-qmp-ufs-phy", .data = (ulong)&milos_ufsphy_cfg, },
+	/*
+	 * SM8450 (Waipio) and SM7450 (Diwali) use the QMP v5 UFS PHY
+	 * configuration already described by the SA8775P tables.
+	 */
+	{ .compatible = "qcom,sm8450-qmp-ufs-phy", .data = (ulong)&sa8775p_ufsphy_cfg, },
+	{ .compatible = "qcom,ufs-phy-qmp-v4-diwali", .data = (ulong)&sa8775p_ufsphy_cfg, },
 	{ .compatible = "qcom,sa8775p-qmp-ufs-phy", .data = (ulong)&sa8775p_ufsphy_cfg, },
 	{ .compatible = "qcom,sdm845-qmp-ufs-phy", .data = (ulong)&sdm845_ufsphy_cfg },
 	{ .compatible = "qcom,sm6115-qmp-ufs-phy", .data = (ulong)&sm6115_ufsphy_cfg, },

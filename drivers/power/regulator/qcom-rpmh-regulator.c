@@ -1046,7 +1046,13 @@ static int rpmh_regulator_probe(struct udevice *dev)
 	strlcpy(name, init_data->supply_name, sizeof(name));
 	strlcat(name, "-supply", sizeof(name));
 	ret = device_get_supply_regulator(dev->parent, name, &priv->supply);
-	if (ret)
+	/*
+	 * The parent VIN rail is optional in the U-Boot binding: board DTS
+	 * files often do not model the PMIC's input supplies.  -ENOENT means
+	 * the property is absent, which is not an error; only report real
+	 * lookup failures so the USB/UFS diagnostics stay readable.
+	 */
+	if (ret && ret != -ENOENT)
 		dev_warn(dev, "Failed to get supply regulator %s for %s: %d\n",
 		       init_data->supply_name, dev->name, ret);
 

@@ -308,13 +308,39 @@ static int pstore_set(struct cmd_tbl *cmdtp, int flag,  int argc,
  */
 static void pstore_print_buffer(char *type, char *buffer, u32 size)
 {
-	u32 i = 0;
+	u32 i;
+	bool esc = false;
 
 	printf("**** %s\n", type);
-	while (i < size && buffer[i] != 0) {
-		putc(buffer[i]);
-		i++;
+	/*
+	 * The ramoops console record is a raw ring-buffer snapshot.  It can
+	 * contain NUL bytes, ANSI escapes and other control bytes wherever
+	 * the ring wrapped or an old record was only partially overwritten.
+	 * Printing until the first NUL would stop a torn record after a few
+	 * bytes, so walk the whole record and keep only printable text.
+	 */
+	for (i = 0; i < size; i++) {
+		unsigned char c = buffer[i];
+
+		if (esc) {
+			/* Skip the rest of an ANSI CSI/OSC sequence. */
+			if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+			    c == '~')
+				esc = false;
+			continue;
+		}
+		if (c == 0x1b) {
+			esc = true;
+			continue;
+		}
+		if (c == '\n' || c == '\t')
+			putc(c);
+		else if (c >= 0x20 && c < 0x7f)
+			putc(c);
+		/* Drop CR, NUL, other control bytes and non-ASCII bytes. */
 	}
+	if (size && buffer[size - 1] != '\n')
+		putc('\n');
 }
 
 /**
@@ -588,6 +614,21 @@ void fdt_fixup_pstore(void *blob)
 	u32 addr_cells;
 	u32 size_cells;
 
+	sprintf(node, "ramoops@%llx", (unsigned long long)pstore_addr);
+	/*
+	 * Board DTBs that already describe the ramoops region (the M55XQ
+	 * Linux DTB does) must be left untouched.  Otherwise the fixup
+	 * would rewrite /reserved-memory properties and then fail to add a
+	 * duplicate node on every boot.
+	 */
+	nodeoffset = fdt_path_offset(blob, "/reserved-memory");
+	if (nodeoffset >= 0 &&
+	    fdt_subnode_offset(blob, nodeoffset, node) >= 0) {
+		log_debug("pstore: %s already in the DTB, skipping fixup\n",
+			  node);
+		return;
+	}
+
 	nodeoffset = fdt_path_offset(blob, "/");
 	if (nodeoffset < 0) {
 		/* Not found or something else bad happened. */
@@ -613,7 +654,6 @@ void fdt_fixup_pstore(void *blob)
 
 	fdt_setprop_empty(blob, nodeoffset, "ranges");
 
-	sprintf(node, "ramoops@%llx", (unsigned long long)pstore_addr);
 	nodeoffset = fdt_add_subnode(blob, nodeoffset, node);
 	if (nodeoffset < 0) {
 		log_err("Add '%s' node failed: %s\n", node, fdt_strerror(nodeoffset));

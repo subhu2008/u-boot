@@ -60,10 +60,12 @@ The Android boot-image kernel is `build/u-boot-nodtb.bin`, without an
 appended DTB.  ABL supplies the board DTB in its base-DTB slot, and an
 appended DTB would take priority and discard ABL's memory-map fixups.
 
-The U-Boot binary itself does not embed the M55XQ board DTS; the board
-description stays with the bring-up package and is compiled to the DTB
-that goes into the Android boot-image header.  At run time U-Boot uses the
-DTB passed by ABL.
+The M55XQ control DTS lives in `arch/arm/dts`
+(`sm7450-samsung-m55xq-uboot.dts`, `sm7450.dtsi` and
+`m55xq-reserved-memory.dtsi`) and is built by the board configuration.  At
+run time U-Boot uses the DTB passed by ABL in its base-DTB slot; keep using
+`u-boot-nodtb.bin`, because an appended control DTB would take priority and
+discard ABL's memory-map fixups.
 
 ## Package the recovery image
 

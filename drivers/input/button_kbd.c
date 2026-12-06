@@ -63,6 +63,33 @@ static int button_kbd_start(struct udevice *dev)
 
 	priv->button_size = i;
 	priv->old_state = calloc(i, sizeof(int));
+	if (!priv->old_state)
+		return -ENOMEM;
+
+	/*
+	 * A phone is normally booted into recovery with a key combination
+	 * (Vol Up + Power) that is still held when U-Boot starts.  Seed the
+	 * previous state with the state sampled now, so that an already-held
+	 * key is not reported as a fresh press.  Otherwise the first tstc()
+	 * in autoboot aborts bootcmd, or the boot menu immediately selects
+	 * its first entry.  A real release followed by a press still works.
+	 */
+	if (IS_ENABLED(CONFIG_BUTTON_KEYBOARD_SEED_STATE)) {
+		i = 0;
+		uclass_id_foreach_dev(UCLASS_BUTTON, button_gpio_devp, uc) {
+			struct button_uc_plat *uc_plat =
+				dev_get_uclass_plat(button_gpio_devp);
+			enum button_state_t state;
+
+			/* Ignore the top-level button node */
+			if (!uc_plat->label)
+				continue;
+
+			state = button_get_state(button_gpio_devp);
+			priv->old_state[i] = state == BUTTON_ON ? 1 : 0;
+			i++;
+		}
+	}
 
 	return 0;
 }

@@ -56,6 +56,17 @@ config BUTTON_KEYBOARD
 	  dt node to define button-event mapping.
 	  For example, an arrows and enter may be implemented to navigate boot menu.
 
+config BUTTON_KEYBOARD_SEED_STATE
+	bool "Ignore buttons held at startup"
+	depends on BUTTON_KEYBOARD
+	help
+	  Seed the button keyboard's previous-state array with the state
+	  sampled when the device starts.  This prevents a key that is still
+	  held from the boot key combination (for example Vol Up + Power on
+	  a phone) from being reported as a fresh press, which would abort
+	  autoboot or immediately select the first menu entry.  Releasing
+	  and pressing the key again still produces a normal event.
+
 config CPCAP_POWER_BUTTON
 	bool "Enable power button of CPCAP PMIC support"
 	depends on DM_KEYBOARD && DM_PMIC_CPCAP

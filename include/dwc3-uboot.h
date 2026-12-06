@@ -62,4 +62,18 @@ static inline int dwc3_shutdown_phy(struct udevice *dev, struct phy_bulk *phys)
 }
 #endif
 
+/**
+ * dwc3_glue_set_mode() - switch a DWC3 glue device between USB roles
+ *
+ * Remove and unbind the current host or peripheral child, run the glue's
+ * mode configuration, then bind and probe a new child for @mode.  The glue
+ * clocks and resets stay enabled across the switch; only the controller and
+ * PHY are reinitialised.
+ *
+ * @dev: DWC3 glue device (the UCLASS_NOP wrapper)
+ * @mode: USB_DR_MODE_HOST or USB_DR_MODE_PERIPHERAL (OTG binds peripheral)
+ * Return: 0 on success, -ve on error
+ */
+int dwc3_glue_set_mode(struct udevice *dev, enum usb_dr_mode mode);
+
 #endif /* __DWC3_UBOOT_H_ */

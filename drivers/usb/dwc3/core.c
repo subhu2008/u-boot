@@ -62,12 +62,50 @@ static int dwc3_core_soft_reset(struct dwc3 *dwc)
 	int		retries = 1000;
 
 	/*
-	 * We're resetting only the device side because, if we're in host mode,
-	 * XHCI driver will reset the host block. If dwc3 was configured for
-	 * host-only mode, then we can return early.
+	 * Host mode needs the full core and PHY reset here.  The xHCI HCRST
+	 * resets the host block, but it does not restore the DWC3 core and
+	 * PIPE state after a host teardown has powered the PHY down and the
+	 * next probe has powered it back up.  Without this, the second
+	 * "usb reset" can fail with "Host not halted" because the xHCI never
+	 * sees its run/stop bit clear.  This is the sequence that was used
+	 * before the device-side-only optimisation; keep the faster path for
+	 * peripheral and OTG mode.
 	 */
-	if (dwc->dr_mode == USB_DR_MODE_HOST)
+	if (dwc->dr_mode == USB_DR_MODE_HOST) {
+		/* Before resetting the PHY, put the core in reset. */
+		reg = dwc3_readl(dwc->regs, DWC3_GCTL);
+		reg |= DWC3_GCTL_CORESOFTRESET;
+		dwc3_writel(dwc->regs, DWC3_GCTL, reg);
+
+		/* Assert the USB3 and USB2 PHY resets. */
+		reg = dwc3_readl(dwc->regs, DWC3_GUSB3PIPECTL(0));
+		reg |= DWC3_GUSB3PIPECTL_PHYSOFTRST;
+		dwc3_writel(dwc->regs, DWC3_GUSB3PIPECTL(0), reg);
+
+		reg = dwc3_readl(dwc->regs, DWC3_GUSB2PHYCFG(0));
+		reg |= DWC3_GUSB2PHYCFG_PHYSOFTRST;
+		dwc3_writel(dwc->regs, DWC3_GUSB2PHYCFG(0), reg);
+
+		mdelay(100);
+
+		/* Release the USB3 and USB2 PHY resets. */
+		reg = dwc3_readl(dwc->regs, DWC3_GUSB3PIPECTL(0));
+		reg &= ~DWC3_GUSB3PIPECTL_PHYSOFTRST;
+		dwc3_writel(dwc->regs, DWC3_GUSB3PIPECTL(0), reg);
+
+		reg = dwc3_readl(dwc->regs, DWC3_GUSB2PHYCFG(0));
+		reg &= ~DWC3_GUSB2PHYCFG_PHYSOFTRST;
+		dwc3_writel(dwc->regs, DWC3_GUSB2PHYCFG(0), reg);
+
+		mdelay(100);
+
+		/* The PHYs are stable; take the core out of reset. */
+		reg = dwc3_readl(dwc->regs, DWC3_GCTL);
+		reg &= ~DWC3_GCTL_CORESOFTRESET;
+		dwc3_writel(dwc->regs, DWC3_GCTL, reg);
+
 		return 0;
+	}
 
 	reg = dwc3_readl(dwc->regs, DWC3_DCTL);
 	reg |= DWC3_DCTL_CSFTRST;
@@ -835,11 +873,16 @@ static void dwc3_core_exit_mode(struct dwc3 *dwc)
 	}
 
 	/*
-	 * switch back to peripheral mode
-	 * This enables the phy to enter idle and then, if enabled, suspend.
+	 * Only a device-capable controller needs to be left in peripheral
+	 * mode so the PHY can enter idle and, if enabled, suspend.  A
+	 * host-only controller must stay in host mode: switching it to
+	 * device mode starts the gadget side with no gadget driver, which
+	 * leaves the core in a state the next xHCI reset has to unwind.
 	 */
-	dwc3_set_mode(dwc, DWC3_GCTL_PRTCAP_DEVICE);
-	dwc3_gadget_run(dwc);
+	if (dwc->dr_mode != USB_DR_MODE_HOST) {
+		dwc3_set_mode(dwc, DWC3_GCTL_PRTCAP_DEVICE);
+		dwc3_gadget_run(dwc);
+	}
 }
 
 #define DWC3_ALIGN_MASK		(16 - 1)

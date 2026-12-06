@@ -10,6 +10,7 @@
 #include <dm.h>
 #include <reset.h>
 #include <asm/gpio.h>
+#include <dm/device-internal.h>
 #include <dm/device_compat.h>
 #include <dm/lists.h>
 #include <linux/delay.h>
@@ -521,8 +522,13 @@ static void dwc3_qcom_glue_configure(struct udevice *dev, int index,
 	if (dev_read_bool(dev, "qcom,select-utmi-as-pipe-clk"))
 		dwc3_qcom_select_utmi_clk(qscratch_base);
 
-	if (mode != USB_DR_MODE_HOST)
-		dwc3_qcom_vbus_override_enable(qscratch_base, true);
+	/*
+	 * Peripheral mode needs the QSCRATCH VBUS override because the
+	 * controller has no hardware VBUS comparator here.  Host mode must
+	 * clear it, as the upstream role-switch path does, so that a later
+	 * gadget session is not left with a stale session-valid state.
+	 */
+	dwc3_qcom_vbus_override_enable(qscratch_base, mode != USB_DR_MODE_HOST);
 }
 
 /* In cases where there is no dwc3 node and it's flattened into the glue node */
@@ -727,6 +733,60 @@ int dwc3_glue_probe(struct udevice *dev)
 	}
 
 	return 0;
+}
+
+int dwc3_glue_set_mode(struct udevice *dev, enum usb_dr_mode mode)
+{
+	struct dwc3_glue_ops *ops = (struct dwc3_glue_ops *)dev_get_driver_data(dev);
+	struct udevice *child = NULL;
+	const char *driver;
+	ofnode node;
+	int ret;
+
+	if (mode == USB_DR_MODE_HOST) {
+		driver = "dwc3-generic-host";
+	} else if (CONFIG_IS_ENABLED(DM_USB_GADGET)) {
+		driver = "dwc3-generic-peripheral";
+	} else {
+		return -ENODEV;
+	}
+
+	/*
+	 * Tear down the current mode child first.  device_remove() shuts the
+	 * controller and PHY down and is a no-op if the child is already
+	 * inactive (for example after a fastboot session); device_unbind()
+	 * then frees it so the new driver can bind to the same OF node.
+	 */
+	device_find_first_child(dev, &child);
+	if (child) {
+		ret = device_remove(child, DM_REMOVE_NORMAL);
+		if (ret)
+			return ret;
+
+		ret = device_unbind(child);
+		if (ret)
+			return ret;
+	}
+
+	if (ops && ops->glue_get_ctrl_dev) {
+		ret = ops->glue_get_ctrl_dev(dev, &node);
+		if (ret)
+			return ret;
+	} else {
+		node = ofnode_first_subnode(dev_ofnode(dev));
+		if (!ofnode_valid(node))
+			return -ENODEV;
+	}
+
+	if (ops && ops->glue_configure)
+		ops->glue_configure(dev, 0, mode);
+
+	ret = device_bind_driver_to_node(dev, driver, ofnode_get_name(node),
+					 node, &child);
+	if (ret)
+		return ret;
+
+	return device_probe(child);
 }
 
 int dwc3_glue_remove(struct udevice *dev)

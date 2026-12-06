@@ -199,8 +199,10 @@ static int xhci_reset(struct xhci_hcor *hcor)
 	ret = handshake(&hcor->or_usbsts,
 			STS_HALT, STS_HALT, XHCI_MAX_HALT_USEC);
 	if (ret) {
-		printf("Host not halted after %u microseconds.\n",
-				XHCI_MAX_HALT_USEC);
+		printf("Host not halted after %u microseconds (USBCMD=%08x USBSTS=%08x).\n",
+		       XHCI_MAX_HALT_USEC,
+		       xhci_readl(&hcor->or_usbcmd),
+		       xhci_readl(&hcor->or_usbsts));
 		return -EBUSY;
 	}
 
@@ -1282,7 +1284,18 @@ static int xhci_lowlevel_stop(struct xhci_ctrl *ctrl)
 {
 	u32 temp;
 
+	if (!ctrl->hcor)
+		return -ENODEV;
+
 	xhci_reset(ctrl->hcor);
+
+	/*
+	 * xhci_register() only sets up the runtime registers after the reset
+	 * has succeeded.  A controller that failed to come up must still be
+	 * removable without touching them.
+	 */
+	if (!ctrl->ir_set)
+		return 0;
 
 	debug("// Disabling event ring interrupts\n");
 	temp = xhci_readl(&ctrl->hcor->or_usbsts);
@@ -1468,8 +1481,22 @@ int xhci_deregister(struct udevice *dev)
 {
 	struct xhci_ctrl *ctrl = dev_get_priv(dev);
 
+	/*
+	 * xhci_register() leaves hcor unset when its initial reset fails.
+	 * device_probe() calls the remove method on that error path, so an
+	 * unresponsive controller must not turn into a NULL dereference and
+	 * a board reset.
+	 */
+	if (!ctrl->hcor)
+		return 0;
+
 	xhci_lowlevel_stop(ctrl);
-	xhci_cleanup(ctrl);
+
+	/* xhci_mem_init() allocates both rings together. */
+	if (ctrl->event_ring && ctrl->cmd_ring)
+		xhci_cleanup(ctrl);
+	else
+		memset(ctrl, '\0', sizeof(*ctrl));
 
 	return 0;
 }

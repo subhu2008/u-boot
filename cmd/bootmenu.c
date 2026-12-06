@@ -20,12 +20,16 @@
 /* maximum bootmenu entries */
 #define MAX_COUNT	99
 
+#if defined(CONFIG_M55XQ_UBOOT_DIAG)
+void m55xq_diag_bar(int y);
+#endif
+
 /* maximal size of bootmenu env
  *  9 = strlen("bootmenu_")
  *  2 = strlen(MAX_COUNT)
  *  1 = NULL term
  */
-#define MAX_ENV_SIZE	(9 + 2 + 1)
+#define MAX_ENV_SIZE	64
 
 enum bootmenu_ret {
 	BOOTMENU_RET_SUCCESS = 0,
@@ -51,14 +55,14 @@ struct bootmenu_entry {
 	struct bootmenu_entry *next;	/* next menu entry (num+1) */
 };
 
-static char *bootmenu_getoption(unsigned short int n)
+static char *bootmenu_getoption(const char *prefix, unsigned short int n)
 {
 	char name[MAX_ENV_SIZE];
 
 	if (n > MAX_COUNT)
 		return NULL;
 
-	sprintf(name, "bootmenu_%d", n);
+	snprintf(name, sizeof(name), "%s%d", prefix, n);
 	return env_get(name);
 }
 
@@ -198,7 +202,8 @@ static char bootmenu_entry_shortcut_key(int index)
  */
 static int prepare_bootmenu_entry(struct bootmenu_data *menu,
 				  struct bootmenu_entry **current,
-				  unsigned short int *index)
+				  unsigned short int *index,
+				  const char *prefix)
 {
 	char *sep;
 	const char *option;
@@ -206,7 +211,7 @@ static int prepare_bootmenu_entry(struct bootmenu_data *menu,
 	struct bootmenu_entry *entry = NULL;
 	struct bootmenu_entry *iter = *current;
 
-	while ((option = bootmenu_getoption(i))) {
+	while ((option = bootmenu_getoption(prefix, i))) {
 		char shortcut_key;
 		int len;
 
@@ -372,7 +377,8 @@ static int prepare_uefi_bootorder_entry(struct bootmenu_data *menu,
  * @uefi:	consider UEFI boot options
  * @delay:	autostart delay in seconds
  */
-static struct bootmenu_data *bootmenu_create(int uefi, int delay)
+static struct bootmenu_data *bootmenu_create(int uefi, int delay,
+					     const char *prefix)
 {
 	int ret;
 	unsigned short int i = 0;
@@ -394,7 +400,7 @@ static struct bootmenu_data *bootmenu_create(int uefi, int delay)
 	if (default_str)
 		menu->active = (int)simple_strtol(default_str, NULL, 10);
 
-	ret = prepare_bootmenu_entry(menu, &iter, &i);
+	ret = prepare_bootmenu_entry(menu, &iter, &i, prefix);
 	if (ret < 0)
 		goto cleanup;
 
@@ -423,10 +429,21 @@ static struct bootmenu_data *bootmenu_create(int uefi, int delay)
 			goto cleanup;
 
 		/* Add Quit entry if exiting bootmenu is disabled */
-		if (!IS_ENABLED(CONFIG_BOOTMENU_DISABLE_UBOOT_CONSOLE))
+		if (IS_ENABLED(CONFIG_M55XQ_BOOTMENU_LOOP)) {
+			char title[24];
+
+			/*
+			 * There is no usable UART on this board.  Selecting
+			 * the last entry must return to the menu rather than
+			 * leave the user at an unusable "=>" prompt.
+			 */
+			snprintf(title, sizeof(title), "%d. Back to menu", i + 1);
+			entry->title = strdup(title);
+		} else if (!IS_ENABLED(CONFIG_BOOTMENU_DISABLE_UBOOT_CONSOLE)) {
 			entry->title = strdup("0. Exit");
-		else
+		} else {
 			entry->title = strdup("0. Quit");
+		}
 
 		if (!entry->title) {
 			free(entry);
@@ -525,10 +542,12 @@ static void handle_uefi_bootnext(void)
  * @uefi:	generated entries for UEFI boot options
  * @delay:	autoboot delay in seconds
  */
-static enum bootmenu_ret bootmenu_show(int uefi, int delay)
+static enum bootmenu_ret bootmenu_show(int uefi, int delay,
+				       const char *prefix)
 {
 	int cmd_ret = CMD_RET_SUCCESS;
 	int init = 0;
+	int choice_ret;
 	void *choice = NULL;
 	char *title = NULL;
 	char *command = NULL;
@@ -544,7 +563,7 @@ static enum bootmenu_ret bootmenu_show(int uefi, int delay)
 
 	/* If delay is 0 do not create menu, just run first entry */
 	if (delay == 0) {
-		option = bootmenu_getoption(0);
+		option = bootmenu_getoption(prefix, 0);
 		if (!option) {
 			puts("bootmenu option 0 was not found\n");
 			return BOOTMENU_RET_FAIL;
@@ -558,7 +577,7 @@ static enum bootmenu_ret bootmenu_show(int uefi, int delay)
 		return (cmd_ret == CMD_RET_SUCCESS ? BOOTMENU_RET_SUCCESS : BOOTMENU_RET_FAIL);
 	}
 
-	bootmenu = bootmenu_create(uefi, delay);
+	bootmenu = bootmenu_create(uefi, delay, prefix);
 	if (!bootmenu)
 		return BOOTMENU_RET_FAIL;
 
@@ -582,9 +601,21 @@ static enum bootmenu_ret bootmenu_show(int uefi, int delay)
 	puts(ANSI_CLEAR_CONSOLE);
 	printf(ANSI_CURSOR_POSITION, 1, 1);
 
+#if defined(CONFIG_M55XQ_UBOOT_DIAG)
+	/* Diagnostic bar: bootmenu_show() was actually entered. */
+	m55xq_diag_bar(320);
+#endif
+
 	init = 1;
 
-	if (menu_get_choice(menu, &choice) == 1) {
+	choice_ret = menu_get_choice(menu, &choice);
+
+#if defined(CONFIG_M55XQ_UBOOT_DIAG)
+	/* Diagnostic bar: the menu timeout/input loop returned. */
+	m55xq_diag_bar(400);
+#endif
+
+	if (choice_ret == 1) {
 		iter = choice;
 		title = strdup(iter->title);
 		command = strdup(iter->command);
@@ -653,7 +684,7 @@ int menu_show(int bootdelay)
 	int ret;
 
 	while (1) {
-		ret = bootmenu_show(1, bootdelay);
+		ret = bootmenu_show(1, bootdelay, "bootmenu_");
 		bootdelay = -1;
 		if (ret == BOOTMENU_RET_UPDATED)
 			continue;
@@ -678,22 +709,26 @@ int menu_show(int bootdelay)
 int do_bootmenu(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
 {
 	char *delay_str = NULL;
+	const char *prefix = "bootmenu_";
 	int delay = 10;
 	int uefi = 0;
+	int i;
 
 #if defined(CONFIG_BOOTDELAY) && (CONFIG_BOOTDELAY >= 0)
 	delay = CONFIG_BOOTDELAY;
 #endif
 
-	if (argc >= 2) {
-		if (!strcmp("-e", argv[1])) {
+	for (i = 1; i < argc; i++) {
+		if (!strcmp("-e", argv[i])) {
 			uefi = 1;
-			--argc;
-			++argv;
+		} else if (!strcmp("-p", argv[i])) {
+			if (i + 1 >= argc)
+				return CMD_RET_USAGE;
+			prefix = argv[++i];
+		} else {
+			delay_str = argv[i];
 		}
 	}
-	if (argc >= 2)
-		delay_str = argv[1];
 
 	if (!delay_str)
 		delay_str = env_get("bootmenu_delay");
@@ -701,14 +736,33 @@ int do_bootmenu(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
 	if (delay_str)
 		delay = (int)simple_strtol(delay_str, NULL, 10);
 
-	bootmenu_show(uefi, delay);
+	if (IS_ENABLED(CONFIG_M55XQ_BOOTMENU_LOOP) &&
+	    !env_get("bootmenu_nested")) {
+		/*
+		 * The m55xq image has no usable UART.  If an entry returns
+		 * (diagnostics, environment dump, failed power-off or the
+		 * implicit last entry), show the menu again instead of
+		 * dropping to a "=>" prompt that cannot be typed at with
+		 * the button keyboard.
+		 *
+		 * A nested menu (for example the UEFI boot menu) sets
+		 * bootmenu_nested so that it returns to its caller once
+		 * instead of looping forever.
+		 */
+		for (;;) {
+			bootmenu_show(uefi, delay, prefix);
+		}
+	}
+
+	bootmenu_show(uefi, delay, prefix);
 	return 0;
 }
 
 U_BOOT_CMD(
-	bootmenu, 2, 1, do_bootmenu,
+	bootmenu, 6, 1, do_bootmenu,
 	"ANSI terminal bootmenu",
-	"[-e] [delay]\n"
+	"[-e] [-p <prefix>] [delay]\n"
 	"-e    - show UEFI entries\n"
+	"-p    - read entries from <prefix>N instead of bootmenu_N\n"
 	"delay - show ANSI terminal bootmenu with autoboot delay"
 );

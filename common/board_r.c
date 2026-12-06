@@ -43,6 +43,10 @@
 #include <led.h>
 #include <malloc.h>
 #include <mapmem.h>
+
+#if defined(CONFIG_M55XQ_UBOOT_DIAG)
+void m55xq_diag_stage(int row, int index);
+#endif
 #include <miiphy.h>
 #include <mmc.h>
 #include <mux.h>
@@ -269,7 +273,21 @@ static int initr_dm(void)
 	if (ret)
 		return ret;
 
+#if defined(CONFIG_M55XQ_UBOOT_DIAG)
+	/* Late marker 1: DM scanning/binding finished; autoprobe is next. */
+	m55xq_diag_stage(1, 0);
+#endif
+
 	return dm_autoprobe();
+}
+#endif
+
+#if defined(CONFIG_M55XQ_UBOOT_DIAG)
+static int initr_m55xq_diag_pre_console(void)
+{
+	/* Late marker 3: stdio/serial devices are registered, console init is next. */
+	m55xq_diag_stage(1, 2);
+	return 0;
 }
 #endif
 
@@ -730,6 +748,9 @@ static void initcall_run_r(void)
 	INITCALL(jumptable_init);
 #if CONFIG_IS_ENABLED(API)
 	INITCALL(api_init);
+#endif
+#if defined(CONFIG_M55XQ_UBOOT_DIAG)
+	INITCALL(initr_m55xq_diag_pre_console);
 #endif
 	INITCALL(console_init_r);	/* fully init console as a device */
 #if CONFIG_IS_ENABLED(DISPLAY_BOARDINFO_LATE)

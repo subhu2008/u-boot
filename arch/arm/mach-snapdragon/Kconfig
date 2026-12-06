@@ -24,7 +24,112 @@ config SYS_MALLOC_LEN
 	default 0x800000
 
 config LNX_KRNL_IMG_TEXT_OFFSET_BASE
+	default 0x0 if M55XQ_TEXT_OFFSET_ZERO
 	default 0x80000000
+
+config M55XQ_TEXT_OFFSET_ZERO
+	bool "Report a zero ARM64 Image text_offset for ABL chainload"
+	depends on LINUX_KERNEL_IMAGE_HEADER
+	help
+	  Samsung ABL computes the ARM64 kernel entry point as the image
+	  load address plus the text_offset field of the Image header.
+	  U-Boot is position independent and linked at address zero, so
+	  the default text_offset (TEXT_BASE - 0x80000000) is negative and
+	  ABL branches below the loaded image.  Enable this to report zero
+	  so that the entry point equals the load address.
+
+config M55XQ_UBOOT_DIAG
+	bool "Samsung m55xq early framebuffer diagnostics"
+	help
+	  Paint white markers directly into the continuous-splash
+	  framebuffer at several points during U-Boot start-up, and stop
+	  the APSS watchdog early.  This is a temporary bring-up aid for
+	  the Samsung m55xq family (SM7450) while the device has no UART
+	  access.
+
+config M55XQ_SKIP_CAPSULE_UPDATE
+	bool "Skip Qualcomm capsule-update target probing"
+	depends on ARCH_SNAPDRAGON
+	help
+	  board_late_init() normally calls qcom_configure_capsule_updates()
+	  to point the EFI firmware-management protocol at the active boot
+	  partition.  The m55xq U-Boot image has no UFS DT node, so that
+	  probe always fails and prints "QCOM-FMP: Failed to find boot
+	  partition" on the panel.  Enable this to skip the probe; capsule
+	  updates are not used by this chainload image.
+
+config M55XQ_REBOOT_MODE
+	bool "Samsung m55xq restart-reason command"
+	depends on DM_PMIC && PMIC_QCOM
+	help
+	  Add the m55xq_reboot_mode command, which writes the Samsung
+	  restart reason that ABL reads after a reset.  Samsung's Qualcomm
+	  bootloader selects normal boot, recovery, bootloader or download
+	  mode from the PMK8350 SDAM restart reason, not from the legacy
+	  Exynos IMEM cookie; the command writes both where the stock
+	  kernel does.
+
+config M55XQ_POWEROFF
+	bool "Samsung m55xq PMIC power-off command"
+	depends on M55XQ_REBOOT_MODE
+	help
+	  Add the m55xq_poweroff command.  It configures the PMK8350
+	  PS_HOLD reset type for shutdown and then deasserts PS_HOLD
+	  through the Qualcomm SCM, matching the stock Linux poweroff
+	  path.  U-Boot's generic PSCI SYSTEM_OFF does not power this
+	  phone off: it resets the SoC instead.
+
+config M55XQ_FASTBOOT
+	bool "Samsung m55xq USB fastboot gadget"
+	depends on FASTBOOT && FASTBOOT_FLASH_BLOCK
+	depends on DM_USB_GADGET && USB_DWC3_GADGET
+	help
+	  Add the m55xq_usb_mode command and enable the U-Boot fastboot
+	  USB gadget on the Samsung m55xq (SM7450).  The command switches
+	  the DWC3 controller between host and peripheral mode at run
+	  time and forces the PM7250B Type-C role to match.  Fastboot is
+	  restricted to the recovery partition; all other GPT
+	  partitions are refused by fastboot_block_partition_allowed().
+
+config M55XQ_BOOTMENU_LOOP
+	bool "Keep the m55xq boot menu running after an entry returns"
+	depends on CMD_BOOTMENU
+	help
+	  This image has no usable UART, so dropping to the U-Boot
+	  console leaves the user with a bare \"=>\" prompt and no way to
+	  type a command.  Enable this to show the boot menu again after
+	  a menu entry returns (for example after the diagnostics or
+	  environment dump, after a failed power-off, or after the
+	  implicit Exit entry) instead of returning to the console.
+
+config M55XQ_UEFI_SCAN
+	bool "Discover custom EFI applications on USB storage"
+	depends on CMD_BOOTEFI
+	depends on CMD_FS_GENERIC
+	help
+	  Add the m55xq_uefi_scan command.  It walks a USB stick and
+	  publishes every .efi file it finds as a nested bootmenu entry,
+	  so a custom EFI application can be started with the phone
+	  buttons.  The scan only mounts filesystems and reads directory
+	  entries; it never writes a block device or initialises UFS.
+
+config M55XQ_MAINLINE_BOOT
+	bool "Boot the mainline Linux FIT appended to U-Boot"
+	depends on ARM64
+	depends on CMD_BOOTM
+	depends on FIT
+	depends on OF_LIBFDT
+	help
+	  Add the m55xq_bootmainline command.  The project appends a FIT
+	  holding the mainline arm64 Image, the Alpine initramfs and the
+	  SM7450 DTB to the U-Boot binary inside the Android boot image
+	  kernel payload.  ABL loads the whole payload at a run-time
+	  address, which U-Boot records before relocation.  The command
+	  verifies the FIT, copies it to a staging address in the free
+	  DRAM window, sets up the boot arguments and calls bootm.
+
+	  The FIT lives at a fixed offset from the kernel load address,
+	  so the payload has to stay below ABL's base-DTB address.
 
 config SPL_SHARES_INIT_SP_ADDR
 	# override the default from common/spl/Kconfig

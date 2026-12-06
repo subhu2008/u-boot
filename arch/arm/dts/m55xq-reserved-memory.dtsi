@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/*
+ * Static firmware carve-outs inside the first 1.68 GiB DRAM bank,
+ * taken from the live Samsung M55XQ device tree.
+ *
+ * Keep these reserved until the corresponding firmware/remoteproc
+ * support exists in mainline.  Without them Linux may allocate over
+ * memory still owned by the bootloader or other DSPs.
+ */
+
+		hyp@80000000 {
+			reg = <0x0 0x80000000 0x0 0x600000>;
+			no-map;
+		};
+
+		xbl-dtlog@80600000 {
+			reg = <0x0 0x80600000 0x0 0x40000>;
+			no-map;
+		};
+
+		xbl-ramdump@80640000 {
+			reg = <0x0 0x80640000 0x0 0x1c0000>;
+			no-map;
+		};
+
+		aop-image@80800000 {
+			reg = <0x0 0x80800000 0x0 0x60000>;
+			no-map;
+		};
+
+		aop-cmd-db@80860000 {
+			compatible = "qcom,cmd-db";
+			reg = <0x0 0x80860000 0x0 0x20000>;
+			no-map;
+		};
+
+		aop-config@80880000 {
+			reg = <0x0 0x80880000 0x0 0x20000>;
+			no-map;
+		};
+
+		tme-crash-dump@808a0000 {
+			reg = <0x0 0x808a0000 0x0 0x40000>;
+			no-map;
+		};
+
+		tme-log@808e0000 {
+			reg = <0x0 0x808e0000 0x0 0x4000>;
+			no-map;
+		};
+
+		uefi-log@808e4000 {
+			reg = <0x0 0x808e4000 0x0 0x10000>;
+			no-map;
+		};
+
+		smem: smem@80900000 {
+			compatible = "qcom,smem";
+			reg = <0x0 0x80900000 0x0 0x200000>;
+			no-map;
+		};
+
+		cpucp-fw@80b00000 {
+			reg = <0x0 0x80b00000 0x0 0x100000>;
+			no-map;
+		};
+
+		cdsp-secure-heap@80c00000 {
+			reg = <0x0 0x80c00000 0x0 0x1e00000>;
+			no-map;
+		};
+
+		wlan-fw@82a00000 {
+			reg = <0x0 0x82a00000 0x0 0xc00000>;
+			no-map;
+		};
+
+		camera@84e00000 {
+			reg = <0x0 0x84e00000 0x0 0x500000>;
+			no-map;
+		};
+
+		wpss@85300000 {
+			reg = <0x0 0x85300000 0x0 0x1900000>;
+			no-map;
+		};
+
+		video@86c00000 {
+			reg = <0x0 0x86c00000 0x0 0x700000>;
+			no-map;
+		};
+
+		adsp@87300000 {
+			reg = <0x0 0x87300000 0x0 0x2800000>;
+			no-map;
+		};
+
+		cdsp@89b00000 {
+			reg = <0x0 0x89b00000 0x0 0x2000000>;
+			no-map;
+		};
+
+		ipa-fw@8bb00000 {
+			reg = <0x0 0x8bb00000 0x0 0x10000>;
+			no-map;
+		};
+
+		ipa-gsi@8bb10000 {
+			reg = <0x0 0x8bb10000 0x0 0xa000>;
+			no-map;
+		};
+
+		gpu-microcode@8bb1a000 {
+			reg = <0x0 0x8bb1a000 0x0 0x2000>;
+			no-map;
+		};
+
+		crash-record@8bb1c000 {
+			reg = <0x0 0x8bb1c000 0x0 0x1000>;
+			no-map;
+		};
+
+		mpss@8bc00000 {
+			reg = <0x0 0x8bc00000 0x0 0x13200000>;
+			no-map;
+		};
+
+		cvp@9ee00000 {
+			reg = <0x0 0x9ee00000 0x0 0x500000>;
+			no-map;
+		};
+
+		xbl-sc@a6e00000 {
+			reg = <0x0 0xa6e00000 0x0 0x40000>;
+			no-map;
+		};
+
+		global-sync@a6f00000 {
+			reg = <0x0 0xa6f00000 0x0 0x100000>;
+			no-map;
+		};
+
+		uh-heap@b0200000 {
+			reg = <0x0 0xb0200000 0x0 0x40000>;
+			no-map;
+		};
+
+		uh-guest@b1000000 {
+			reg = <0x0 0xb1000000 0x0 0x1a00000>;
+			no-map;
+		};
+
+		/*
+		 * ABL's UpdateSplashMemInfo() looks up exactly
+		 * /reserved-memory/splash_region and patches the second and
+		 * fourth cells of reg with the live splash buffer address and
+		 * size.  If the node is missing it powers the panel down.
+		 */
+		splash_region {
+			reg = <0x0 0xb8000000 0x0 0x2b00000>;
+			no-map;
+		};
+
+		cpusys-vm@e0600000 {
+			reg = <0x0 0xe0600000 0x0 0x400000>;
+			no-map;
+		};
+
+		trust-ui-vm@e0b00000 {
+			reg = <0x0 0xe0b00000 0x0 0x4af3000>;
+			no-map;
+		};
+
+		trust-ui-vm-qrtr@e55f3000 {
+			reg = <0x0 0xe55f3000 0x0 0x9000>;
+			no-map;
+		};
+
+		trust-ui-vm-vblk0-ring@e55fc000 {
+			reg = <0x0 0xe55fc000 0x0 0x4000>;
+			no-map;
+		};
+
+		trust-ui-vm-swiotlb@e5600000 {
+			reg = <0x0 0xe5600000 0x0 0x100000>;
+			no-map;
+		};
+
+		tz-stat@e8800000 {
+			reg = <0x0 0xe8800000 0x0 0x100000>;
+			no-map;
+		};
+
+		tags@e8900000 {
+			reg = <0x0 0xe8900000 0x0 0x500000>;
+			no-map;
+		};
+

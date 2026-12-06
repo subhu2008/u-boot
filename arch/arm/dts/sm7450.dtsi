@@ -1,0 +1,468 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/*
+ * Minimal Qualcomm SM7450 (Diwali / Snapdragon 7 Gen 1) SoC description.
+ *
+ * This is a bring-up skeleton, not a complete SoC dtsi.  It contains only
+ * the blocks needed to reach an early console:
+ *
+ *   - PSCI, GICv3 and the ARMv8 architected timer
+ *   - CPU topology (4x Cortex-A510 + 4x Cortex-A710)
+ *   - QUPv3 wrapper and UART5, the GENI debug console
+ *   - Diwali GCC UFS/USB clock roots, resets and GDSCs
+ *   - UFS host controller and QMP PHY
+ *   - USB2 high-speed host (DWC3 + SNPS femto HS PHY)
+ *
+ * Still missing and needed for a useful system: RPMH regulators,
+ * TLMM pinctrl, interconnect, USB3, display, GPU, remoteprocs, ...
+ */
+
+#include <dt-bindings/clock/qcom,gcc-diwali.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/soc/qcom,rpmh-rsc.h>
+
+/ {
+	#address-cells = <2>;
+	#size-cells = <2>;
+	interrupt-parent = <&intc>;
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a510";
+			reg = <0x0>;
+			enable-method = "psci";
+			capacity-dmips-mhz = <1024>;
+		};
+
+		cpu1: cpu@100 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a510";
+			reg = <0x100>;
+			enable-method = "psci";
+			capacity-dmips-mhz = <1024>;
+		};
+
+		cpu2: cpu@200 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a510";
+			reg = <0x200>;
+			enable-method = "psci";
+			capacity-dmips-mhz = <1024>;
+		};
+
+		cpu3: cpu@300 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a510";
+			reg = <0x300>;
+			enable-method = "psci";
+			capacity-dmips-mhz = <1024>;
+		};
+
+		cpu4: cpu@400 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a710";
+			reg = <0x400>;
+			enable-method = "psci";
+			capacity-dmips-mhz = <2253>;
+		};
+
+		cpu5: cpu@500 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a710";
+			reg = <0x500>;
+			enable-method = "psci";
+			capacity-dmips-mhz = <2253>;
+		};
+
+		cpu6: cpu@600 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a710";
+			reg = <0x600>;
+			enable-method = "psci";
+			capacity-dmips-mhz = <2253>;
+		};
+
+		cpu7: cpu@700 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a710";
+			reg = <0x700>;
+			enable-method = "psci";
+			capacity-dmips-mhz = <2386>;
+		};
+
+		cpu-map {
+			cluster0 {
+				core0 {
+					cpu = <&cpu0>;
+				};
+
+				core1 {
+					cpu = <&cpu1>;
+				};
+
+				core2 {
+					cpu = <&cpu2>;
+				};
+
+				core3 {
+					cpu = <&cpu3>;
+				};
+			};
+
+			cluster1 {
+				core0 {
+					cpu = <&cpu4>;
+				};
+
+				core1 {
+					cpu = <&cpu5>;
+				};
+
+				core2 {
+					cpu = <&cpu6>;
+				};
+			};
+
+			cluster2 {
+				core0 {
+					cpu = <&cpu7>;
+				};
+			};
+		};
+	};
+
+	psci {
+		compatible = "arm,psci-1.0";
+		method = "smc";
+	};
+
+	timer {
+		compatible = "arm,armv8-timer";
+		interrupts = <GIC_PPI 13 (GIC_CPU_MASK_SIMPLE(8) | IRQ_TYPE_LEVEL_LOW)>,
+			     <GIC_PPI 14 (GIC_CPU_MASK_SIMPLE(8) | IRQ_TYPE_LEVEL_LOW)>,
+			     <GIC_PPI 11 (GIC_CPU_MASK_SIMPLE(8) | IRQ_TYPE_LEVEL_LOW)>,
+			     <GIC_PPI 10 (GIC_CPU_MASK_SIMPLE(8) | IRQ_TYPE_LEVEL_LOW)>;
+		always-on;
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		/*
+		 * Minimal Diwali GCC provider.  U-Boot only needs the UFS and
+		 * USB30 roots, gates, resets and GDSCs; the rest of the GCC
+		 * block is left alone.  GPLL0 is left running by ABL, so the
+		 * node has no clock inputs of its own.
+		 */
+		gcc: clock-controller@100000 {
+			compatible = "qcom,diwali-gcc";
+			reg = <0x0 0x00100000 0x0 0x1f4200>;
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+			#power-domain-cells = <1>;
+		};
+
+		/*
+		 * Applications RSC.  U-Boot uses it only as the RPMh transport
+		 * for the PMIC regulators below: the board DTS hangs
+		 * "regulators-0" (PM7325) and "regulators-1" (PM8350C) off
+		 * this node, and the RPMh regulator driver walks up through
+		 * that container to find this controller.
+		 *
+		 * No interrupts are used; the driver polls the TCS response.
+		 */
+		apps_rsc: rsc@17a00000 {
+			compatible = "qcom,rpmh-rsc";
+			reg = <0x0 0x17a00000 0x0 0x10000>,
+			      <0x0 0x17a10000 0x0 0x10000>,
+			      <0x0 0x17a20000 0x0 0x10000>;
+			reg-names = "drv-0", "drv-1", "drv-2";
+			interrupts = <GIC_SPI 3 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 4 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 5 IRQ_TYPE_LEVEL_HIGH>;
+			qcom,tcs-offset = <0xd00>;
+			qcom,drv-id = <2>;
+			qcom,tcs-config = <ACTIVE_TCS 3>, <SLEEP_TCS 2>,
+					  <WAKE_TCS 2>, <CONTROL_TCS 0>;
+			label = "apps_rsc";
+		};
+
+		/*
+		 * Minimal LLCC node.  ABL's UpdateDeviceTree() looks up
+		 * "/soc/cache-controller" and treats a lookup failure as
+		 * fatal when the DDR part supports SCT configuration.
+		 * Mainline has no LLCC driver enabled yet, so the node only
+		 * exists to satisfy the bootloader; ABL appends
+		 * "qcom,sct-config" here.  Keep the name free of a unit
+		 * address so the lookup works whichever FdtPathOffset()
+		 * implementation the Samsung ABL uses.
+		 */
+		cache-controller {
+			compatible = "qcom,diwali-llcc", "qcom,llcc-v21";
+			reg = <0x0 0x19200000 0x0 0x180000>,
+			      <0x0 0x19a00000 0x0 0x80000>;
+			reg-names = "llcc_base", "llcc_broadcast_base";
+		};
+
+		/*
+		 * Primary SPMI bus.  The PMK8350 (PON/power key, resin/volume
+		 * down) and PM7325 (volume-up GPIO6) sit on this bus at USIDs 0
+		 * and 1.  Register layout and addresses are taken from the live
+		 * Diwali base DTB embedded in the stock recovery image.
+		 *
+		 * U-Boot's SPMI driver only needs cnfg/core/chnls/obsrvr and
+		 * the APSS execution environment (EE0).  Interrupts are not
+		 * used; the button drivers poll the PMIC status registers.
+		 */
+		spmi_bus0: spmi@c42d000 {
+			compatible = "qcom,spmi-pmic-arb";
+			reg = <0x0 0xc42d000 0x0 0x4000>,
+			      <0x0 0xc400000 0x0 0x3000>,
+			      <0x0 0xc500000 0x0 0x400000>,
+			      <0x0 0xc440000 0x0 0x80000>,
+			      <0x0 0xc4c0000 0x0 0x10000>;
+			reg-names = "cnfg", "core", "chnls", "obsrvr", "intr";
+			#address-cells = <2>;
+			#size-cells = <0>;
+			qcom,channel = <0>;
+			qcom,ee = <0>;
+		};
+
+		intc: interrupt-controller@17100000 {
+			compatible = "arm,gic-v3";
+			#interrupt-cells = <3>;
+			#address-cells = <2>;
+			#size-cells = <2>;
+			interrupt-controller;
+			ranges;
+			/*
+			 * Diwali spaces its eight redistributor frames
+			 * 256 KiB apart, not the 128 KiB assumed by
+			 * default.  Without this the GICv3 driver walks
+			 * the 2 MiB region at the wrong stride and fails
+			 * to find CPUs 1..7.
+			 */
+			#redistributor-regions = <1>;
+			redistributor-stride = <0 0x40000>;
+			reg = <0x0 0x17100000 0x0 0x10000>,
+			      <0x0 0x17180000 0x0 0x200000>;
+			interrupts = <GIC_PPI 9 (GIC_CPU_MASK_SIMPLE(8) | IRQ_TYPE_LEVEL_HIGH)>;
+		};
+
+		qupv3_id_0: geniqup@9c0000 {
+			compatible = "qcom,geni-se-qup";
+			reg = <0x0 0x9c0000 0x0 0x2000>;
+			clocks = <&qup_ahb_clk>, <&qup_ahb_clk>;
+			clock-names = "m-ahb", "s-ahb";
+			#address-cells = <2>;
+			#size-cells = <2>;
+			ranges;
+			status = "okay";
+
+			/*
+			 * UART5 is the Samsung debug console.
+			 *
+			 * The mainline GENI serial driver currently requires
+			 * "qup-core" and "qup-config" interconnect paths.  SM7450
+			 * has no mainline interconnect provider yet, so the tty
+			 * driver will fail to probe.  earlycon still works because
+			 * the bootloader leaves the UART clock and pins enabled.
+			 * Add the ICC links once the Diwali interconnect driver
+			 * exists.
+			 */
+			uart5: serial@994000 {
+				compatible = "qcom,geni-debug-uart";
+				reg = <0x0 0x994000 0x0 0x4000>;
+				interrupts = <GIC_SPI 606 IRQ_TYPE_LEVEL_HIGH>;
+				clocks = <&uart5_se_clk>;
+				clock-names = "se";
+				status = "okay";
+			};
+		};
+
+		/*
+		 * USB2 high-speed host, using the SM8450/waipio DWC3 and
+		 * SNPS femto PHY drivers.  Diwali puts the same Synopsys
+		 * blocks at the same addresses.
+		 *
+		 * The Diwali GCC provider supplies the six wrapper clocks,
+		 * the USB30 GDSC and the controller reset.  ABL leaves the
+		 * USB clocks and the GDSC enabled for its fastboot gadget,
+		 * but U-Boot votes for them explicitly so the host stack
+		 * also works after a recovery boot.  The PM7250B VBUS rail
+		 * is attached through vbus-supply on the board DTS.
+		 *
+		 * Only USB2 is wired up: the QMP USB3/DP combo PHY and the
+		 * additional PDC wakeup interrupts are left out, and the
+		 * controller is restricted to high-speed host mode.
+		 */
+		usb_1: usb@a600000 {
+			compatible = "qcom,sm8450-dwc3", "qcom,snps-dwc3";
+			reg = <0x0 0x0a600000 0x0 0x0fc100>;
+			status = "okay";
+
+			clocks = <&gcc GCC_CFG_NOC_USB3_PRIM_AXI_CLK>,
+				 <&gcc GCC_USB30_PRIM_MASTER_CLK>,
+				 <&gcc GCC_AGGRE_USB3_PRIM_AXI_CLK>,
+				 <&gcc GCC_USB30_PRIM_SLEEP_CLK>,
+				 <&gcc GCC_USB30_PRIM_MOCK_UTMI_CLK>,
+				 <&gcc GCC_EUSB3_0_CLKREF_EN>;
+			clock-names = "cfg_noc",
+				      "core",
+				      "iface",
+				      "sleep",
+				      "mock_utmi",
+				      "xo";
+
+			power-domains = <&gcc GCC_USB30_PRIM_GDSC>;
+			resets = <&gcc GCC_USB30_PRIM_BCR>;
+			reset-names = "usb3";
+
+			interrupts-extended = <&intc GIC_SPI 133 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "dwc_usb3";
+
+			phys = <&usb_1_hsphy>;
+			phy-names = "usb2-phy";
+
+			dr_mode = "host";
+			maximum-speed = "high-speed";
+			qcom,select-utmi-as-pipe-clk;
+
+			/* Keep the HS link and LPM conservative without a PHY
+			 * wakeup path; the downstream Diwali node disables
+			 * USB2 suspend as well.
+			 */
+			snps,dis_u2_susphy_quirk;
+			snps,dis_enblslpm_quirk;
+		};
+
+		usb_1_hsphy: phy@88e3000 {
+			compatible = "qcom,sm8450-usb-hs-phy",
+				     "qcom,usb-snps-hs-7nm-phy";
+			reg = <0x0 0x088e3000 0x0 0x400>;
+			#phy-cells = <0>;
+			status = "okay";
+
+			clocks = <&gcc GCC_EUSB3_0_CLKREF_EN>;
+			clock-names = "ref";
+
+			/*
+			 * The Diwali GCC provider supplies the QUSB2 PHY
+			 * block reset.  The U-Boot femto driver asserts it
+			 * during probe and releases it in power_on(), after
+			 * the wrapper clocks are running.
+			 */
+			resets = <&gcc GCC_QUSB2PHY_PRIM_BCR>;
+			reset-names = "phy";
+		};
+
+		/*
+		 * UFS 3.1 host controller and QMP PHY.  The QMP driver maps
+		 * qcom,ufs-phy-qmp-v4-diwali to the SM8450/SA8775P tables.
+		 * The HC reset and all clocks come from the Diwali GCC
+		 * provider above; the GCC also programs the AXI, UNIPRO and
+		 * PHY_AUX roots.  The UFS GDSC is modelled as a real power
+		 * domain so the DM core powers it before the HC or PHY
+		 * probes.
+		 *
+		 * Read-only bring-up: the menu only runs ufs init, scsi scan
+		 * and scsi part.
+		 */
+		ufs_mem_hc: ufshc@1d84000 {
+			compatible = "qcom,ufshc", "jedec,ufs-2.0";
+			reg = <0x0 0x01d84000 0x0 0x3000>;
+			interrupts = <GIC_SPI 265 IRQ_TYPE_LEVEL_HIGH>;
+			phys = <&ufs_mem_phy>;
+			phy-names = "ufsphy";
+			lanes-per-direction = <2>;
+			#reset-cells = <1>;
+			resets = <&gcc GCC_UFS_PHY_BCR>;
+			reset-names = "rst";
+			power-domains = <&gcc GCC_UFS_PHY_GDSC>;
+			status = "okay";
+
+			clock-names =
+				"core_clk",
+				"bus_aggr_clk",
+				"iface_clk",
+				"core_clk_unipro",
+				"ref_clk",
+				"tx_lane0_sync_clk",
+				"rx_lane0_sync_clk",
+				"rx_lane1_sync_clk";
+			clocks =
+				<&gcc GCC_UFS_PHY_AXI_CLK>,
+				<&gcc GCC_AGGRE_UFS_PHY_AXI_CLK>,
+				<&gcc GCC_UFS_PHY_AHB_CLK>,
+				<&gcc GCC_UFS_PHY_UNIPRO_CORE_CLK>,
+				<&xo_clk>,
+				<&gcc GCC_UFS_PHY_TX_SYMBOL_0_CLK>,
+				<&gcc GCC_UFS_PHY_RX_SYMBOL_0_CLK>,
+				<&gcc GCC_UFS_PHY_RX_SYMBOL_1_CLK>;
+			freq-table-hz =
+				<75000000 300000000>,
+				<0 0>,
+				<0 0>,
+				<75000000 300000000>,
+				<0 0>,
+				<0 0>,
+				<0 0>,
+				<0 0>;
+		};
+
+		ufs_mem_phy: phy@1d87000 {
+			compatible = "qcom,ufs-phy-qmp-v4-diwali";
+			reg = <0x0 0x01d87000 0x0 0xe10>;
+			#phy-cells = <0>;
+			power-domains = <&gcc GCC_UFS_PHY_GDSC>;
+			status = "okay";
+
+			clock-names = "ref", "ref_aux", "qref";
+			clocks = <&xo_clk>,
+				 <&gcc GCC_UFS_PHY_PHY_AUX_CLK>,
+				 <&gcc GCC_UFS_0_CLKREF_EN>;
+		};
+	};
+
+	/*
+	 * Placeholder clocks.
+	 *
+	 * The bootloader leaves the console UART SE clock running at
+	 * 7.3728 MHz (measured from the live device).  Using fixed-clock
+	 * here keeps the clock framework happy until the Diwali GCC driver
+	 * is available.
+	 */
+	uart5_se_clk: uart5-se-clock {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <7372800>;
+		clock-output-names = "uart5_se_clk";
+	};
+
+	qup_ahb_clk: qup-ahb-clock {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <100000000>;
+		clock-output-names = "qup_ahb_clk";
+	};
+
+	/*
+	 * The always-on crystal that feeds the USB HS PHY.  The real clock
+	 * comes from the RPMH CXO at 19.2 MHz, but there is no Diwali RPMH
+	 * clock driver in this tree.  A fixed clock is enough for the PHY
+	 * driver, which only prepares/enables its reference.
+	 */
+	xo_clk: xo-clock {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <19200000>;
+		clock-output-names = "xo";
+	};
+};

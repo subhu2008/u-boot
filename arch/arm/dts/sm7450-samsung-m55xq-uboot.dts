@@ -1,0 +1,290 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/*
+ * Samsung m55xq family (SM7450 / Diwali)
+ * Qualcomm SM7450-AB (Diwali / Snapdragon 7 Gen 1)
+ *
+ * U-Boot board DTB.  This is a copy of the v10 Linux bring-up DTB plus the
+ * U-Boot-side USB2 host wiring.  Keep the UART5 console, continuous-splash
+ * framebuffer, memory node, reserved-memory map and ABL match values.
+ */
+
+/dts-v1/;
+
+#include "sm7450.dtsi"
+
+#include <dt-bindings/input/linux-event-codes.h>
+#include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+
+/ {
+	model = "m55xq";
+	compatible = "samsung,m55xq", "qcom,sm7450";
+
+	/*
+	 * Downstream Samsung bootloader match values, taken from the live
+	 * M55XQ device tree.  Mainline ignores these; they allow ABL to
+	 * select this DTB from the base-DTB section of the boot/recovery image.
+	 *
+	 * ABL only looks at the first qcom,msm-id and the first qcom,board-id
+	 * pair.  The live device reports board-id 0x1000b / subtype 0 (the
+	 * "board-id,00,default" DTBO entry), so use exactly those values.
+	 */
+	qcom,msm-id = <0x1fa 0x10000>;
+	qcom,board-id = <0x0001000b 0x0>;
+
+	aliases {
+		serial0 = &uart5;
+	};
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		/*
+		 * Required for the simple-framebuffer child: without an
+		 * (empty) ranges property, of_translate_address() treats
+		 * /chosen as a non-translatable boundary and returns
+		 * OF_BAD_ADDR, so of_address_to_resource() fails with
+		 * -EINVAL and the simplefb platform device cannot probe.
+		 * The stock DTB also has an empty ranges here.
+		 */
+		ranges;
+		stdout-path = "serial0:115200n8";
+		/*
+		 * earlycon is the reliable console until the Diwali GCC and
+		 * interconnect drivers exist.  The bootloader may replace or
+		 * append to this command line; keep "earlycon" in the final
+		 * boot image cmdline as well.
+		 *
+		 * linux,initrd-start/end are omitted on purpose: the
+		 * bootloader should patch them, or use a built-in initramfs.
+		 */
+		bootargs = "earlycon console=ttyMSM0,115200n8 console=tty0 loglevel=7 log_buf_len=4M panic=10 consoleblank=0";
+
+		/*
+		 * ABL leaves the panel scanning its continuous-splash buffer
+		 * at 0xb8000000 (confirmed by the downstream kernel log:
+		 * "release splash buffer: addr: b8000000, size: 2b00000").
+		 * Register the whole splash buffer as a simple framebuffer
+		 * so fbcon can draw on the panel even though mainline has no
+		 * SM7450 display driver.
+		 *
+		 * The live MDP scanout register reports stride 4320, i.e.
+		 * 1080 pixels * 4 bytes, with no line alignment padding.
+		 * Earlier DTBs advertised 4352 and the resulting skewed
+		 * image did not match the scanout.  White-on-black text does
+		 * not depend on the red/blue channel order.
+		 *
+		 * The console uses the stock 8x16 kernel font at the full
+		 * 1080x2400 panel resolution, with fbcon's default scrolling.
+		 */
+		framebuffer@b8000000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0xb8000000 0x0 0x2b00000>;
+			width = <1080>;
+			height = <2400>;
+			stride = <4320>;
+			format = "a8b8g8r8";
+		};
+	};
+
+	memory {
+		device_type = "memory";
+		/*
+		 * The bootloader replaces this reg with the real RAM
+		 * partitions from the UEFI memory map, so the value below is
+		 * only a placeholder.  Keep the node named exactly "memory":
+		 * ABL's UpdateDeviceTree() does FdtPathOffset(fdt, "/memory")
+		 * and treats a lookup failure as fatal.
+		 */
+		reg = <0x0 0x80000000 0x0 0x68e00000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		#include "m55xq-reserved-memory.dtsi"
+	};
+};
+
+/*
+ * Buttons, from the live Samsung M55XQ DTBO that ABL applies on top of the
+ * Diwali base DTB:
+ *
+ *   power       PMK8350 PON KPDPWR  -> KEY_POWER
+ *   vol-down    PMK8350 PON RESIN   -> KEY_VOLUMEDOWN
+ *   vol-up      PM7325 GPIO6        -> KEY_VOLUMEUP
+ *
+ * U-Boot remaps the phone keys to navigation keys when
+ * CONFIG_BUTTON_REMAP_PHONE_KEYS is enabled: vol-up = Up, vol-down = Down,
+ * power = Enter.  The PMK8350 nodes use the standard qcom PON bindings.
+ * The PM7325 key uses a small project driver so that reading the key does
+ * not reconfigure the pin or clobber the pull-up that ABL left enabled.
+ */
+&spmi_bus0 {
+	pmk8350: pmic@0 {
+		compatible = "qcom,pmk8350", "qcom,spmi-pmic";
+		reg = <0x0 0x0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		pon: pon@1300 {
+			compatible = "qcom,pm8998-pon";
+			reg = <0x1300 0x800>;
+
+			pwrkey {
+				compatible = "qcom,pmk8350-pwrkey";
+				interrupts = <0x0 0x13 0x7 0x3>;
+				linux,code = <KEY_POWER>;
+			};
+
+			resin {
+				compatible = "qcom,pmk8350-resin";
+				interrupts = <0x0 0x13 0x6 0x3>;
+				linux,code = <KEY_VOLUMEDOWN>;
+			};
+		};
+	};
+
+	pm7325: pmic@1 {
+		compatible = "qcom,pm7325", "qcom,spmi-pmic";
+		reg = <0x1 0x0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		/*
+		 * PM7325 GPIO6.  The register address is the GPIO block base
+		 * (0x8800) plus five 0x100 pin strides; the status register is
+		 * at +0x08.  The stock DTBO configures this pin as a digital
+		 * input with a 30 uA pull-up and VIN1, which this driver
+		 * reproduces once at probe.
+		 */
+		key-vol-up {
+			compatible = "qcom,pm7325-key";
+			label = "Volume Up";
+			reg = <0x8d00>;
+			qcom,power-source = <1>;
+			active-low;
+			linux,code = <KEY_VOLUMEUP>;
+		};
+	};
+
+	/*
+	 * PM7250B at SPMI USID 8.  Only the USB VBUS output is described:
+	 * it is the block needed to power a device in host mode.  The
+	 * driver only exposes enable/disable, so no voltage constraints.
+	 */
+	pm7250b: pmic@8 {
+		compatible = "qcom,pm7250b", "qcom,spmi-pmic";
+		reg = <0x8 0x0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		pm7250b_vbus: usb-vbus-regulator@1100 {
+			compatible = "qcom,pm7250b-vbus-reg",
+				     "qcom,pm8150b-vbus-reg";
+			reg = <0x1100>;
+			regulator-min-microamp = <500000>;
+			regulator-max-microamp = <3000000>;
+			status = "okay";
+		};
+	};
+};
+
+/*
+ * UFS device and PHY rails, from the live Samsung overlay.
+ *
+ * The rails are RPMh-managed LDOs.  U-Boot sends only mode+enable for
+ * LDO7 (UFS VCC), so the voltage that ABL selected for the attached
+ * UFS device is preserved.  The UFS host and QMP PHY drivers request
+ * their supplies explicitly, so no regulator is marked always-on:
+ * that keeps a bad RPMh probe from aborting the pre-menu initcall
+ * sequence and localises the failure to the UFS diagnostics.
+ */
+&apps_rsc {
+	regulators-0 {
+		compatible = "qcom,pm7325-rpmh-regulators";
+		qcom,pmic-id = "b";
+
+		/* USB HS PHY analog rail, 3.07 V. */
+		vreg_l2b_3p07: ldo2 {
+			regulator-name = "vreg_l2b_3p07";
+			regulator-min-microvolt = <3072000>;
+			regulator-max-microvolt = <3072000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		/* UFS PHY PLL rail, 1.2 V. */
+		vreg_l6b_1p2: ldo6 {
+			regulator-name = "vreg_l6b_1p2";
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1200000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		/* UFS device VCC: keep the ABL-selected voltage. */
+		vreg_l7b_ufs: ldo7 {
+			regulator-name = "vreg_l7b_ufs";
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		/* UFS VCCQ and the controller's vdd-hba rail, 1.2 V. */
+		vreg_l9b_1p2: ldo9 {
+			regulator-name = "vreg_l9b_1p2";
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1200000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		/* UFS VCCQ2, 1.8 V. */
+		vreg_l19b_1p8: ldo19 {
+			regulator-name = "vreg_l19b_1p8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+	};
+
+	regulators-1 {
+		compatible = "qcom,pm8350c-rpmh-regulators";
+		qcom,pmic-id = "c";
+
+		/* USB HS PHY 1.8 V rail. */
+		vreg_l1c_1p8: ldo1 {
+			regulator-name = "vreg_l1c_1p8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		/* UFS PHY analog rail, 0.88 V.  Also the USB PHY vdda-pll. */
+		vreg_l10c_0p88: ldo10 {
+			regulator-name = "vreg_l10c_0p88";
+			regulator-min-microvolt = <880000>;
+			regulator-max-microvolt = <880000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+	};
+};
+
+&ufs_mem_hc {
+	vcc-supply = <&vreg_l7b_ufs>;
+	vccq-supply = <&vreg_l9b_1p2>;
+	vccq2-supply = <&vreg_l19b_1p8>;
+	vdd-hba-supply = <&vreg_l9b_1p2>;
+};
+
+&usb_1_hsphy {
+	vdda-pll-supply = <&vreg_l10c_0p88>;
+	vdda18-supply = <&vreg_l1c_1p8>;
+	vdda33-supply = <&vreg_l2b_3p07>;
+};
+
+&usb_1 {
+	vbus-supply = <&pm7250b_vbus>;
+};
+
+&ufs_mem_phy {
+	vdda-phy-supply = <&vreg_l10c_0p88>;
+	vdda-pll-supply = <&vreg_l6b_1p2>;
+};

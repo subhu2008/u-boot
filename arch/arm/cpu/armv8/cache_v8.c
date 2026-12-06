@@ -964,18 +964,22 @@ void dcache_disable(void)
 	if (!(sctlr & CR_C))
 		return;
 
-	if (IS_ENABLED(CONFIG_CMO_BY_VA_ONLY)) {
-		/*
-		 * When invalidating by VA, do it *before* turning the MMU
-		 * off, so that at least our stack is coherent.
-		 */
-		flush_dcache_all();
-	}
+	/*
+	 * Clean and invalidate the data cache *before* turning the MMU and
+	 * caches off.
+	 *
+	 * A set/way clean+invalidate performed after SCTLR.C/M have been
+	 * cleared can write stale dirty lines back over data that was
+	 * written with the caches off.  That includes our own stack frame,
+	 * so the flush must happen while caches are still enabled.  Once
+	 * the cache has been cleaned and invalidated, stores after the
+	 * disable go straight to memory and no stale line is left behind.
+	 *
+	 * This also matches what the CMO_BY_VA_ONLY path has always done.
+	 */
+	flush_dcache_all();
 
 	set_sctlr(sctlr & ~(CR_C|CR_M));
-
-	if (!IS_ENABLED(CONFIG_CMO_BY_VA_ONLY))
-		flush_dcache_all();
 
 	__asm_invalidate_tlb_all();
 }

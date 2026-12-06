@@ -947,8 +947,17 @@ LTO_FINAL_LDFLAGS :=
 export LTO_CFLAGS LTO_FINAL_LDFLAGS
 ifeq ($(LTO_ENABLE),y)
 	ifeq ($(cc-name),clang)
-		LTO_CFLAGS		+= -DLTO_ENABLE -flto
-		LTO_FINAL_LDFLAGS	+= -flto
+# ThinLTO: each object carries LLVM bitcode and lld runs the ThinLTO
+# backends.  Limit the parallel backends so a small build host does not
+# run out of memory.
+		LTO_JOBS		?= 4
+		LTO_CFLAGS		+= -DLTO_ENABLE -flto=thin
+# lld's parallel relocation scanner can race in addRelativeReloc() on this
+# PIE link; keep the linker single-threaded.  ThinLTO code generation still
+# uses LTO_JOBS backends.
+		LTO_FINAL_LDFLAGS	+= -flto=thin -fuse-ld=lld \
+					   -Wl,--thinlto-jobs=$(LTO_JOBS) \
+					   -Wl,--threads=1
 
 		AR			= $(shell $(CC) -print-prog-name=llvm-ar)
 		NM			= $(shell $(CC) -print-prog-name=llvm-nm)

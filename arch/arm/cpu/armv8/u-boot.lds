@@ -149,6 +149,29 @@ SECTIONS
 		. = ALIGN(8);
 	}
 
+#ifdef CONFIG_CC_IS_CLANG
+	/*
+	 * lld does not implement the ADDR()/OVERLAY placement used below:
+	 * it puts .bss at address 0 and crt0_64.S then clears the start of
+	 * the relocated U-Boot image.  Keep .bss as a normal section after
+	 * .rela.dyn instead.  relocate_64.S reads the relocation table from
+	 * the old image before crt0_64.S clears BSS, so the new image does
+	 * not need a copy of it.
+	 */
+	.bss : {
+		__bss_start = .;
+		*(.bss*)
+		. = ALIGN(8);
+		__bss_end = .;
+#ifdef CONFIG_MMU_PGPROT
+		. = ALIGN(CONSTANT(COMMONPAGESIZE));
+#endif
+		__end_data = .;
+	}
+
+	. = ALIGN(8);
+	_end = .;
+#else
 	_end = .;
 
 	/*
@@ -164,6 +187,7 @@ SECTIONS
 #endif
 		__end_data = .;
 	}
+#endif
 
 	/DISCARD/ : { *(.dynsym) }
 	/DISCARD/ : { *(.dynstr*) }

@@ -85,7 +85,7 @@ discard ABL's memory-map fixups.
 | `VERSION`, `OUT`, `BUILD` | Package name and output/build directories |
 
 ```sh
-VERSION=v8r42 \
+VERSION=v8r43 \
 ORIG=/path/to/recovery.img \
 BUILD=build \
 MAINLINE=/path/to/linux/out \
@@ -127,7 +127,7 @@ On-device, with the image copied to
 `/storage/emulated/0/m55xq-uboot/`:
 
 ```sh
-su -c 'dd if=/storage/emulated/0/m55xq-uboot/uboot-recovery-v8r40.img \
+su -c 'dd if=/storage/emulated/0/m55xq-uboot/uboot-recovery-v8r43.img \
     of=/dev/block/by-name/recovery bs=4096 && sync'
 su -c 'dd if=/dev/block/by-name/recovery bs=4096 count=27361 | sha256sum'
 ```
@@ -170,7 +170,10 @@ numbers never change.
 
 1. Power the phone off completely, then hold Vol Up + Power for the U-Boot
    menu.
-2. Select entry 2 and let the boot run for at least 20 seconds.
+2. Select entry 2 and let the boot run for at least 20 seconds.  The v8r43
+   Linux DTB adds the SCM, SMEM and TCSR nodes, so this boot should bring
+   up arm-smmu and msm-mdss.  If the panel stays dark, continue with the
+   capture steps.
 3. If it stops, warm-reset with Power + Vol Down immediately.  Do not cold
    power-off first: ramoops lives in DRAM and a cold boot destroys the
    record.
